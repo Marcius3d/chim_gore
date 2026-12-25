@@ -78,7 +78,7 @@ The steps above are for CHIM (Legacy) (CHIM / HerikaServer 3.x). The folder [`ch
 
 | | CHIM | CHIM (Legacy) |
 |---|---|---|
-| Install | One MO2/Vortex mod with `SKSE/Plugins/CHIMGore.dll` (built from `chim4/SkyrimPlugin/`), `CHIMGore.ini` and `CHIM/Plugins/chim-gore/`. CHIM uploads and enables the plugin on connect. | `CHIM-Gore.zip`, as above |
+| Install | One MO2/Vortex mod with `SKSE/Plugins/CHIMGore.dll` (built from `chim4/SkyrimPlugin/`), `CHIMGore.ini` and `CHIM/Plugins/chim-gore/`. CHIM uploads and enables the plugin on connect. No release ships the CHIM build yet, so build it from `chim4/`. | `CHIM-Gore.zip`, as above |
 | Settings | CHIM menu → **Plugins** in game, or **Server Plugins** → CHIM Gore → **Settings** | **Server Plugins** → CHIM Gore → **Plugin Page** |
 
 Install only one of the two in a profile: both ship `CHIMGore.dll`. Build steps and how each part maps: [chim4/README.md](chim4/README.md).

@@ -26,7 +26,10 @@ chim4/
 
 **CHIM:**
 
-1. Install a zip made by `build_package.py` (it holds `SKSE/Plugins/CHIMGore.dll`, `CHIMGore.ini` and
+No release has a CHIM build yet: the releases hold only the CHIM (Legacy) `CHIM-Gore.zip`. Until one does,
+build the CHIM version from this folder (see [Build](#build)).
+
+1. Install the zip `build_package.py` makes (it holds `SKSE/Plugins/CHIMGore.dll`, `CHIMGore.ini` and
    `CHIM/Plugins/chim-gore/`) as **one** MO2 or Vortex mod. Do not install the CHIM (Legacy)
    `CHIM-Gore.zip` in the same profile: both ship `CHIMGore.dll`.
 2. Start the game. CHIM uploads and enables the `chim-gore` plugin on connect.
@@ -64,11 +67,11 @@ Versions: `plugin.json`, `SkyrimPlugin/CMakeLists.txt`, `SkyrimPlugin/vcpkg.json
 
 | CHIM (Legacy) | CHIM |
 |---|---|
-| `AIAgentFunctions.logMessage(text, "info_gore")` with a `[gore victim=… killer=… src=…]` marker | `CHIM_API` `sendContextEvent("plugin.chim-gore.gore")` with the fields `victim`, `killer`, `src` and the killer in role `killer` |
-| `prerequest.php`: append the gore to CHIM's death line, or store it for everyone nearby | `game.event.received`: the gore becomes a note on CHIM's own kill line for that victim (`core()->events()->annotate()`), otherwise it is stored as its own line. NPCs near the player see it either way. |
+| `AIAgentFunctions.logMessage(text, "info_gore")` with a `[gore victim=… killer=… src=…]` marker | `CHIM_API` `sendContextEvent("plugin.chim-gore.gore")` with the fields `victim`, `victim_rid`, `killer`, `src` and the killer in role `killer` |
+| `prerequest.php`: append the gore to CHIM's death line, or store it for everyone nearby | `game.event.received`: the gore becomes a note on CHIM's own kill line for that victim (`core()->events()->annotate()`), otherwise it is stored as its own line. NPCs near the player see it either way. A kill line is the victim's when its target has the gore's `victim_rid`, or, when CHIM did not list the target, when its killer is the gore's killer. Same-named enemies (Bandit, Draugr) do not swap notes. |
 | `requestMessageForEligibleActor(…, "instruction", npc)` with a `[chim_gore score=…]` marker, `api/decide.php` and the 120 s token | `CHIM_API` `requestTurn(follower, "plugin.chim-gore.gore", {"score", "heads", "limbs", "events", "details"})`; `plugin.turn.requested` applies chance, cooldown, score and the CHIM-comment overlap and answers with the configured instruction as a full turn, or a skip reason the game shows in debug mode. An allowed fight may be asked again for 120 s (the follower or CHIM was busy) without a new roll, like the token |
 | `prompts.php`: add the fight's gore to the `combatend` and `combatendmighty` cues | `promptSection` for turn kind `companion` (CHIM's after-combat comment) and `event_comment` (CHIM's remark after a mighty kill) while this fight's gore is fresh |
-| `postrequest.php`: remember that CHIM made its own combat comment | `dialogue.reply.completed` for those turns records the time CHIM's comment was spoken |
+| `postrequest.php`: remember that CHIM made its own combat comment | `dialogue.reply.text` for those turns records the time while CHIM's comment is spoken, in the same request, so the reaction policy sees it at once |
 | `plugins.chim_gore_settings` and `index.php` settings form | Manifest `settings` in groups (General, Supported Mods, In Game, After-Combat Reaction), drawn by Server Plugins and the in-game Plugins window. Cooldown times and counters are in `globalStore()`. |
 | `plugins.chim_gore_log` | Own table `log` (migration `0001`), trimmed to 2000 rows |
 | `api/config.php` (settings for the DLL every 30 s) | `CHIM_API` `pluginSettingBool/Int/Float` and the `SettingsChanged` push |
@@ -102,9 +105,10 @@ Versions: `plugin.json`, `SkyrimPlugin/CMakeLists.txt`, `SkyrimPlugin/vcpkg.json
 - `plugins.php pack`: no warnings. Linked on a CHIM 4.0.0 Beta test server: enabled, with the
   plugin page, the diagnostic file, the `status` route and the turn policy probed there.
 - An in-process probe on that server's code, with fake payloads in the shape of CHIM's real kill rows
-  (`npc.action`/`player.action`, `payload.action` `killed`, `payload.target_name`): kill-line matching and its
-  30 game-minute window, every hook `register()` adds, the turn policy and its retry token, the combat-comment
-  section and `include_gore`.
+  (`npc.action`/`player.action`, `payload.action` `killed`, `payload.target_name`, `charactersPresent` with
+  roles `actor` and `target`): kill-line matching by victim and killer rid and its 30 game-minute window,
+  every hook `register()` adds, the turn policy and its retry token, the combat-comment section, the
+  CHIM-comment stamp and `include_gore`.
 - `CHIMGore.dll` (CHIM build) compiles and links with MSVC 2022 and CommonLibSSE-NG at `/W4` with no
   warnings. `.github/workflows/build.yml` does not build `chim4/` yet.
 - **Not tested in game.** A follower reacting in Skyrim through CHIM has not been seen yet.

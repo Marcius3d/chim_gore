@@ -814,6 +814,7 @@ namespace
         std::string killerName;
         bool killerIsPlayer{false};
         std::string victimName;
+        RE::FormID victimId{0};
         bool victimUnique{false};
         std::string weaponName;
         bool killMove{false};
@@ -946,8 +947,10 @@ namespace
         }
         RE::Actor* actors[] = { killer.get() };
         const char* roles[] = { "killer" };
-        const auto payload = std::format(R"({{"text":"{}","victim":"{}","killer":"{}","src":"{}"}})", JsonEscape(event.sentence),
-            JsonEscape(event.victimName), JsonEscape(event.killerName), event.killerFromHit ? "hit" : "death");
+        // victim_rid is written like CHIM's own rids (8 hex digits), so the server finds this victim's kill line.
+        const auto payload = std::format(R"({{"text":"{}","victim":"{}","victim_rid":"{:08X}","killer":"{}","src":"{}"}})",
+            JsonEscape(event.sentence), JsonEscape(event.victimName), event.victimId, JsonEscape(event.killerName),
+            event.killerFromHit ? "hit" : "death");
         if (g_chim->sendContextEvent(kGoreEvent, actors, roles, 1, payload.c_str())) {
             ++g_statLogged;
             logger::info("Sent the event for {} to CHIM", event.victimName);
@@ -1595,6 +1598,7 @@ namespace
             base.killerName = ActorName(killer);
             base.killerIsPlayer = killerIsPlayer;
             base.victimName = ActorName(victim);
+            base.victimId = victim->GetFormID();
             if (auto npc = victim->GetActorBase()) {
                 base.victimUnique = npc->IsUnique();
             }

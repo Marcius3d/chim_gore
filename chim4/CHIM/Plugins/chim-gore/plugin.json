@@ -19,7 +19,7 @@
 
   "hooks": [
     "dialogue.context.sections",
-    "dialogue.reply.completed",
+    "dialogue.reply.text",
     "game.event.received",
     "plugin.turn.completed",
     "plugin.turn.requested"
@@ -106,6 +106,7 @@
       "description": "A decapitation or severed limb caused by the player or a follower. The game also asks a follower for a turn of this type after the fight.",
       "fields": {
         "victim": {"type": "string", "description": "The victim's name."},
+        "victim_rid": {"type": "string", "description": "The victim's reference id, 8 hex digits as CHIM writes it. Finds the victim's own kill line."},
         "killer": {"type": "string", "description": "Who struck the blow."},
         "src": {"type": "enum", "options": ["hit", "death"], "description": "hit: the killer is the last weapon hit; death: the death event's killer."}
       },

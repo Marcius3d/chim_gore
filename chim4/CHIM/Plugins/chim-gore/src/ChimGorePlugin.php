@@ -9,10 +9,10 @@
  * - Turns CHIMGore.dll asks for after a fight (CHIM_API.RequestTurn): chance / cooldown / score policy, then the
  *   configured instruction as a full turn (plugin.turn.requested).
  * - CHIM's own comment on the fight (turn kind companion, or the event comment after a mighty kill) gets the fight's
- *   gore (dialogue.context.sections). Once it was spoken, the CHIM Gore reaction does not talk over it
- *   (dialogue.reply.completed).
+ *   gore (dialogue.context.sections). While it is spoken, the CHIM Gore reaction does not talk over it
+ *   (dialogue.reply.text).
  * - plugin.turn.completed: counts the reactions that were spoken.
- * - Route POST status: status report and new log lines from CHIMGore.dll.
+ * - Route POST status: status report and new log lines from the game (CHIMGore.dll).
  */
 declare(strict_types=1);
 
@@ -22,8 +22,8 @@ use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
-use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
+use Chim\Managers\PluginManager\Api\Payload\ReplyTextPayload;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
 use Chim\Managers\PluginManager\Api\PluginContext;
@@ -44,6 +44,8 @@ final class ChimGorePlugin implements PluginInterface
     private const KILL_WINDOW_GAMETS = 208333;
     // An event comment counts as CHIM's comment on the fight only while gore this recent (real seconds) is known.
     private const EVENT_COMMENT_GORE_SECONDS = 120;
+    // The player's rid, as CHIM writes rids (8 hex digits). CHIM stores the player as {"player": true}.
+    private const PLAYER_RID = '00000014';
 
     public function register(PluginRegistrar $registrar): void
     {
@@ -53,12 +55,14 @@ final class ChimGorePlugin implements PluginInterface
         $registrar->filter(Hooks::PLUGIN_TURN_REQUESTED, fn (TurnRequestedPayload $turn): TurnRequestedPayload => $this->answerTurn($context, $turn));
         $registrar->promptSection('chim_gore_fight', fn (ContextSectionsPayload $turn): array => $this->combatCommentLines($context, $turn->turnKind()),
             after: 'world', turnKinds: [TurnKind::COMPANION, TurnKind::EVENT_COMMENT]);
-        $registrar->on(Hooks::DIALOGUE_REPLY_COMPLETED, static function (DialogueReplyCompletedEvent $reply) use ($context): void {
-            // Like postrequest.php of the CHIM (Legacy) version: CHIM's own fight comment was spoken.
-            if ($context->setting('enabled') === true && self::isFightComment($context, $reply->turnKind())) {
+        // Like postrequest.php of the CHIM (Legacy) version: CHIM's own fight comment is being spoken. Each line is
+        // stamped while the request runs, so the reaction policy sees it at once (dialogue.reply.completed is deferred).
+        $registrar->filter(Hooks::DIALOGUE_REPLY_TEXT, static function (ReplyTextPayload $line) use ($context): ReplyTextPayload {
+            if ($context->setting('enabled') === true && self::isFightComment($context, $line->turnKind())) {
                 ChimGoreState::set($context, ChimGoreState::LAST_CHIM_COMBAT, time());
             }
-        });
+            return $line;
+        }, turnKinds: [TurnKind::COMPANION, TurnKind::EVENT_COMMENT]);
         $registrar->on(Hooks::PLUGIN_TURN_COMPLETED, static function (TurnCompletedEvent $turn) use ($context): void {
             if ($turn->eventType !== self::GORE_EVENT) {
                 return;
@@ -70,7 +74,8 @@ final class ChimGorePlugin implements PluginInterface
             ChimGoreState::log($context, Logger::DEBUG, "Reaction turn {$turn->status}" . ($turn->reason ? " ({$turn->reason})" : ''));
         });
         $registrar->route('POST', 'status', static function (PluginRoute $route) use ($context): ApiResponse {
-            // Only CHIMGore.dll reports status, through CHIM's callRoute; a direct call could fake the game's state.
+            // Only calls CHIM forwards from the game (CHIMGore.dll's callRoute; any game-side CallRoute passes too).
+            // A direct call from a browser or another program could fake the game's state.
             if (!$route->fromGame()) {
                 return new ApiResponse(403, ['ok' => false, 'error' => 'game_only']);
             }
@@ -101,9 +106,16 @@ final class ChimGorePlugin implements PluginInterface
             return $payload;
         }
         $goreTs = is_int($event['gamets'] ?? null) ? $event['gamets'] : null;
+        $victimRid = self::normalRid($fields['victim_rid'] ?? null);
+        $killerRid = null;
+        foreach (is_array($event['characters_present'] ?? null) ? $event['characters_present'] : [] as $character) {
+            if (is_array($character) && ($character['role'] ?? null) === 'killer') {
+                $killerRid = self::normalRid($character['rid'] ?? null);
+            }
+        }
         try {
             $events = $context->core()->events();
-            foreach (self::killsOf($events->recent(self::KILL_EVENT_TYPES, 20), $victim, $goreTs) as $eventId) {
+            foreach (self::killsOf($events->recent(self::KILL_EVENT_TYPES, 20), $victim, $goreTs, $victimRid, $killerRid) as $eventId) {
                 if ($events->marks($eventId)['note'] ?? null) {
                     continue;  // this kill already carries a gore note
                 }
@@ -123,23 +135,51 @@ final class ChimGorePlugin implements PluginInterface
     /**
      * The event ids of CHIM's recent kill lines for this victim, newest first: core()->events()->recent() rows of
      * npc.action / player.action with payload action "killed" and target_name, within KILL_WINDOW_GAMETS of the gore.
+     * A same-named victim is told apart by rid: the victim's own rid when the kill line lists its target, otherwise
+     * the killer's. A kill line that can be checked by neither is left alone, so the gore is stored as its own line.
      *
-     * @param list<array{eventId: int, gamets: int, payload: array}> $kills
+     * @param list<array{eventId: int, gamets: int, charactersPresent?: array, payload: array}> $kills
      * @return list<int>
      */
-    public static function killsOf(array $kills, string $victim, ?int $goreTs): array
+    public static function killsOf(array $kills, string $victim, ?int $goreTs, ?string $victimRid = null, ?string $killerRid = null): array
     {
+        $victimRid = self::normalRid($victimRid);
+        $killerRid = self::normalRid($killerRid);
         $ids = [];
         foreach ($kills as $kill) {
             if ($goreTs !== null && $goreTs - (int) $kill['gamets'] > self::KILL_WINDOW_GAMETS) {
                 break;  // newest first: every later kill is older still
             }
             $data = is_array($kill['payload'] ?? null) ? $kill['payload'] : [];
-            if (($data['action'] ?? null) === 'killed' && strcasecmp(trim((string) ($data['target_name'] ?? '')), $victim) === 0) {
+            if (($data['action'] ?? null) !== 'killed' || strcasecmp(trim((string) ($data['target_name'] ?? '')), $victim) !== 0) {
+                continue;
+            }
+            $target = self::ridWithRole($kill, 'target');
+            $sameKill = $victimRid !== null && $target !== null
+                ? $target === $victimRid
+                : $killerRid !== null && self::ridWithRole($kill, 'actor') === $killerRid;
+            if ($sameKill) {
                 $ids[] = (int) $kill['eventId'];
             }
         }
         return $ids;
+    }
+
+    /** The rid of the character with this role in a kill line's charactersPresent, or null when it is not listed. */
+    private static function ridWithRole(array $kill, string $role): ?string
+    {
+        foreach (is_array($kill['charactersPresent'] ?? null) ? $kill['charactersPresent'] : [] as $character) {
+            if (is_array($character) && ($character['role'] ?? null) === $role) {
+                return ($character['player'] ?? null) === true ? self::PLAYER_RID : self::normalRid($character['rid'] ?? null);
+            }
+        }
+        return null;
+    }
+
+    /** A rid as 8 upper-case hex digits, or null when the value is no rid. */
+    private static function normalRid(mixed $rid): ?string
+    {
+        return is_string($rid) && preg_match('/^[0-9A-Fa-f]{1,8}$/', $rid) === 1 ? str_pad(strtoupper($rid), 8, '0', STR_PAD_LEFT) : null;
     }
 
     /**
