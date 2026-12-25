@@ -1,0 +1,7 @@
+{
+  "name": "chim-gore",
+  "version-string": "0.3.4",
+  "dependencies": [
+    "commonlibsse-ng"
+  ]
+}
