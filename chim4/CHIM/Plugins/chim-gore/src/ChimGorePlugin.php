@@ -70,6 +70,10 @@ final class ChimGorePlugin implements PluginInterface
             ChimGoreState::log($context, Logger::DEBUG, "Reaction turn {$turn->status}" . ($turn->reason ? " ({$turn->reason})" : ''));
         });
         $registrar->route('POST', 'status', static function (PluginRoute $route) use ($context): ApiResponse {
+            // Only CHIMGore.dll reports status, through CHIM's callRoute; a direct call could fake the game's state.
+            if (!$route->fromGame()) {
+                return new ApiResponse(403, ['ok' => false, 'error' => 'game_only']);
+            }
             $error = ChimGoreState::handleStatus($context, $route->json());
             return $error === null ? new ApiResponse(200, ['ok' => true]) : new ApiResponse(400, ['ok' => false, 'error' => $error]);
         });

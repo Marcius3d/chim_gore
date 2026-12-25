@@ -33,10 +33,31 @@ if (isset($_GET['download'])) {
 $message = '';
 $error = '';
 if ($web->method() === 'POST') {
-    // A form from another web site is refused; this page's own forms are same-origin from any machine.
-    $site = strtolower((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin'));
+    // A form from another web site is refused; this page's own forms are same-origin from any machine. Like chim's
+    // SameOriginRequest: Sec-Fetch-Site when the browser sends it (not on plain-HTTP LAN addresses), else Origin or
+    // Referer must match the scheme, host and port the request arrived on.
+    $originOf = static function (string $url): ?string {
+        $parts = parse_url($url);
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return null;
+        }
+        return $scheme . '://' . $host . ':' . ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
+    };
+    $https = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
+    $hostHeader = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    $expected = $hostHeader === '' || preg_match('/[\s\/\\\\?#@]/', $hostHeader) === 1 ? null
+        : $originOf(($https !== '' && $https !== 'off' ? 'https' : 'http') . '://' . $hostHeader);
+    $site = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? null;
+    $from = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? null;
+    $sameOrigin = ($site === null || $site === 'same-origin') && $expected !== null
+        && is_string($from) && $originOf($from) === $expected;
     $action = (string) ($_POST['action'] ?? '');
-    if ($site !== 'same-origin') {
+    if (!$sameOrigin) {
         $error = 'This form must be sent from the CHIM Gore page.';
     } elseif ($action === 'reset_cooldown') {
         ChimGoreState::set($context, ChimGoreState::LAST_REFLECT, 0);
