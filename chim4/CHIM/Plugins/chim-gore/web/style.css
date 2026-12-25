@@ -1,0 +1,19 @@
+/* CHIM Gore page styles. The page sits inside chim's page shell, so it styles only its own block. */
+.chim-gore section { margin-bottom: 20px; }
+.chim-gore table { width: 100%; border-collapse: collapse; }
+.chim-gore td { padding: 6px 4px; border-bottom: 1px solid rgba(127, 127, 127, 0.35); vertical-align: top; }
+.chim-gore td:first-child { width: 42%; opacity: 0.8; }
+.chim-gore__inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.chim-gore__inline form { margin: 0; }
+.chim-gore__muted { opacity: 0.7; }
+.chim-gore__good { color: #8fc27a; }
+.chim-gore__bad { color: #e0705f; }
+.chim-gore__msg { padding: 8px 12px; border-radius: 6px; border: 1px solid currentColor; }
+.chim-gore__msg--ok { color: #8fc27a; }
+.chim-gore__msg--err { color: #e0705f; }
+.chim-gore__log { max-height: 420px; overflow: auto; padding: 8px; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 6px;
+    font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.chim-gore__log-warn { color: #e3b65c; }
+.chim-gore__log-error { color: #e0705f; }
+.chim-gore__log-debug { opacity: 0.7; }
+.chim-gore__tag { display: inline-block; min-width: 52px; opacity: 0.7; }

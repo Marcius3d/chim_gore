@@ -1,0 +1,117 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
+  "id": "chim-gore",
+  "name": "CHIM Gore",
+  "version": "0.3.4",
+  "description": "Followers notice and remember decapitations and dismemberments (Next-Gen Decapitations, Dismembering Framework) and one of them reacts after the fight.",
+  "authors": [{"name": "Marcius3d", "url": "https://github.com/Marcius3d"}],
+  "license": "MIT",
+  "homepage": "https://github.com/Marcius3d/chim_gore",
+
+  "api": "^1.0",
+
+  "requires": {
+    "script_extender": ["CHIMGore"]
+  },
+
+  "entry": "ChimGore\\ChimGorePlugin",
+  "autoload": {"psr-4": {"ChimGore\\": "src/"}},
+
+  "hooks": [
+    "dialogue.context.sections",
+    "game.event.received",
+    "plugin.turn.requested"
+  ],
+
+  "settings": {
+    "enabled": {
+      "type": "boolean", "default": true, "label": "CHIM Gore Enabled", "group": "General"
+    },
+    "debug": {
+      "type": "boolean", "default": false, "label": "Debug Mode", "group": "General",
+      "description": "Shows request sent, failed and successful messages in game and writes a detailed log. The activated message is always shown after a save loads."
+    },
+    "use_ngd": {
+      "type": "boolean", "default": true, "label": "Use Next-Gen Decapitations", "group": "Supported Mods",
+      "description": "Heads, and how far the head flew. The mod is detected automatically; turn this off to ignore it."
+    },
+    "use_df": {
+      "type": "boolean", "default": true, "label": "Use Dismembering Framework", "group": "Supported Mods",
+      "description": "Heads and limbs, including creature packs. The mod is detected automatically; turn this off to ignore it."
+    },
+    "log_each_event": {
+      "type": "boolean", "default": true, "label": "Save Each Gory Kill To CHIM Memory", "group": "In Game",
+      "description": "Nearby NPCs will know about it."
+    },
+    "enrich_death_line": {
+      "type": "boolean", "default": true, "label": "Add It To CHIM's Kill Line", "group": "In Game",
+      "description": "The gore is added as a note to CHIM's own kill line for that victim instead of a separate line.",
+      "visible_if": {"setting": "log_each_event", "equals": true}
+    },
+    "reflect_after_combat": {
+      "type": "boolean", "default": true, "label": "A Follower May React After The Fight", "group": "In Game"
+    },
+    "include_player_kills": {
+      "type": "boolean", "default": true, "label": "Count The Player's Own Kills Too", "group": "In Game",
+      "description": "Off: only kills by followers count."
+    },
+    "check_delay_seconds": {
+      "type": "number", "default": 2.5, "min": 0.5, "max": 10, "step": 0.5, "label": "Check Delay After Death (Seconds)", "group": "In Game"
+    },
+    "reflect_delay_min_seconds": {
+      "type": "number", "default": 8, "min": 0, "max": 600, "step": 1, "label": "Shortest Reaction Delay After Combat (Seconds)", "group": "In Game"
+    },
+    "reflect_delay_max_seconds": {
+      "type": "number", "default": 20, "min": 0, "max": 600, "step": 1, "label": "Longest Reaction Delay After Combat (Seconds)", "group": "In Game",
+      "description": "The reaction comes after a random delay between the shortest and the longest. It resets if combat resumes."
+    },
+    "follower_range_units": {
+      "type": "number", "default": 3000, "min": 200, "max": 20000, "step": 100, "label": "Follower Range (Units)", "group": "In Game",
+      "description": "A follower must be this close to the player to react. 70 units is about 1 meter."
+    },
+    "max_summary_lines": {
+      "type": "integer", "default": 3, "min": 1, "max": 6, "step": 1, "label": "Moments Described Per Fight", "group": "In Game"
+    },
+    "enrich_chim_combat": {
+      "type": "boolean", "default": true, "label": "Add The Fight's Gore To CHIM's Combat Comment", "group": "After-Combat Reaction",
+      "description": "CHIM often comments on a finished fight by itself. With this on, that comment also gets the decapitations and severed limbs of the fight."
+    },
+    "chance": {
+      "type": "integer", "default": 35, "min": 0, "max": 100, "step": 1, "label": "Chance (%)", "group": "After-Combat Reaction",
+      "description": "Of qualifying fights, how many get a comment."
+    },
+    "cooldown_minutes": {
+      "type": "integer", "default": 10, "min": 0, "max": 1440, "step": 1, "label": "Cooldown (Real Minutes)", "group": "After-Combat Reaction",
+      "description": "Minimum time between two comments."
+    },
+    "min_score": {
+      "type": "integer", "default": 4, "min": 0, "max": 50, "step": 1, "label": "Minimum Gore Score", "group": "After-Combat Reaction",
+      "description": "Head = 6 (+1 per 2 m it flew), limb = 2, finishing move = 1."
+    },
+    "skip_after_chim_combat_seconds": {
+      "type": "integer", "default": 45, "min": 0, "max": 600, "step": 1, "label": "Skip If CHIM Commented The Fight (Seconds)", "group": "After-Combat Reaction",
+      "description": "Not a wait. If CHIM itself commented on the fight within this many seconds, the CHIM Gore reaction is skipped so nobody talks twice. 0 = never skip."
+    },
+    "instruction": {
+      "type": "text", "max_length": 2000, "label": "Instruction Sent To The Follower", "group": "After-Combat Reaction", "ingame": false,
+      "description": "{NPC} = the follower's name, {DETAILS} = what happened (written by the game plugin, in English).",
+      "default": "{NPC} reacts out loud to the most gruesome moment of the fight that just ended. If {NPC} did the cutting, they talk about their own blow in first person (proud, shocked, joking or grim, whatever fits them) and may say it to a nearby companion; otherwise they comment on what they saw. One or two short sentences, in character. Only mention injuries listed here. What happened: {DETAILS}"
+    }
+  },
+
+  "event_types": {
+    "gore": {
+      "description": "A decapitation or severed limb caused by the player or a follower. The game also asks a follower for a turn of this type after the fight.",
+      "fields": {
+        "victim": {"type": "string", "description": "The victim's name."},
+        "killer": {"type": "string", "description": "Who struck the blow."},
+        "src": {"type": "enum", "options": ["hit", "death"], "description": "hit: the killer is the last weapon hit; death: the death event's killer."}
+      },
+      "roles": ["killer"],
+      "visible_to_npcs": true,
+      "lifetime_hours": 48
+    }
+  },
+
+  "page": {"title": "CHIM Gore", "url": "web/index.php", "icon": "🪓"}
+}

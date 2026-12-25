@@ -72,6 +72,17 @@ The server part can also be installed or updated from CHIM's **Plugin Manager**,
 
 **Uninstalling:** remove the mod. To also remove the server part, delete it in Server Plugins.
 
+### CHIM (new) version (optional)
+
+The steps above are for CHIM (Legacy) (CHIM / HerikaServer 3.x). The folder [`chim4/`](chim4/README.md) holds an optional version for the new [CHIM](https://github.com/Dwemer-Dynamics/CHIM) (4.0.0 Beta and later). It does the same things and leaves the CHIM (Legacy) version unchanged.
+
+| | CHIM | CHIM (Legacy) |
+|---|---|---|
+| Install | One MO2/Vortex mod with `SKSE/Plugins/CHIMGore.dll` (built from `chim4/SkyrimPlugin/`), `CHIMGore.ini` and `CHIM/Plugins/chim-gore/`. CHIM uploads and enables the plugin on connect. | `CHIM-Gore.zip`, as above |
+| Settings | CHIM menu → **Plugins** in game, or **Server Plugins** → CHIM Gore → **Settings** | **Server Plugins** → CHIM Gore → **Plugin Page** |
+
+Install only one of the two in a profile: both ship `CHIMGore.dll`. Build steps and how each part maps: [chim4/README.md](chim4/README.md).
+
 ## Settings
 
 Everything is configured on the CHIM web page: **Server Plugins** → *CHIM Gore* → **Plugin Page**. The game picks up changes within 30 seconds.
