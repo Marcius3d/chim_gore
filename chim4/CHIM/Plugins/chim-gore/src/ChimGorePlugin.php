@@ -34,6 +34,9 @@ final class ChimGorePlugin implements PluginInterface
     // CHIM records kills as npc.action or player.action events with payload action "killed".
     private const KILL_EVENT_TYPES = ['npc.action', 'player.action'];
     private const MAX_NOTE = 300;
+    // Only a kill this recent can get the note: 30 game minutes (a day is 10,000,000 gamets), about the 90 real
+    // seconds of the CHIM (Legacy) version at the default timescale. An older kill of a same-named victim is left alone.
+    private const KILL_WINDOW_GAMETS = 208333;
 
     public function register(PluginRegistrar $registrar): void
     {
@@ -69,8 +72,12 @@ final class ChimGorePlugin implements PluginInterface
         if ($victim === '' || $context->setting('enrich_death_line') !== true) {
             return $payload;
         }
+        $goreTs = is_int($event['gamets'] ?? null) ? $event['gamets'] : null;
         try {
             foreach ($context->core()->events()->recent(self::KILL_EVENT_TYPES, 20) as $kill) {
+                if ($goreTs !== null && $goreTs - $kill['gamets'] > self::KILL_WINDOW_GAMETS) {
+                    break;  // newest first: every later kill is older still
+                }
                 $data = $kill['payload'];
                 if (($data['action'] ?? null) !== 'killed' || strcasecmp(trim((string) ($data['target_name'] ?? '')), $victim) !== 0) {
                     continue;

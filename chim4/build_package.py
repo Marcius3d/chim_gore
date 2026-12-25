@@ -1,4 +1,4 @@
-"""Builds the CHIM (new) mod zip of CHIM Gore: CHIMGore.dll + .ini + CHIM/Plugins/chim-gore/.
+"""Builds the CHIM mod zip of CHIM Gore: CHIMGore.dll + .ini + CHIM/Plugins/chim-gore/.
 
     python chim4/build_package.py --check-only
     python chim4/build_package.py --dll chim4/SkyrimPlugin/build/release/CHIMGore.dll

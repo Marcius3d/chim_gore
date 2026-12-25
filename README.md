@@ -72,7 +72,7 @@ The server part can also be installed or updated from CHIM's **Plugin Manager**,
 
 **Uninstalling:** remove the mod. To also remove the server part, delete it in Server Plugins.
 
-### CHIM (new) version (optional)
+### CHIM version (optional)
 
 The steps above are for CHIM (Legacy) (CHIM / HerikaServer 3.x). The folder [`chim4/`](chim4/README.md) holds an optional version for the new [CHIM](https://github.com/Dwemer-Dynamics/CHIM) (4.0.0 Beta and later). It does the same things and leaves the CHIM (Legacy) version unchanged.
 
