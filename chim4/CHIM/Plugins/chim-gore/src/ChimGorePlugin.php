@@ -8,7 +8,10 @@
  *   stored as their own line so that everyone nearby sees them (game.event.received).
  * - Turns CHIMGore.dll asks for after a fight (CHIM_API.RequestTurn): chance / cooldown / score policy, then the
  *   configured instruction as a full turn (plugin.turn.requested).
- * - CHIM's own after-combat comment (turn kind companion) gets the fight's gore (dialogue.context.sections).
+ * - CHIM's own comment on the fight (turn kind companion, or the event comment after a mighty kill) gets the fight's
+ *   gore (dialogue.context.sections). Once it was spoken, the CHIM Gore reaction does not talk over it
+ *   (dialogue.reply.completed).
+ * - plugin.turn.completed: counts the reactions that were spoken.
  * - Route POST status: status report and new log lines from CHIMGore.dll.
  */
 declare(strict_types=1);
@@ -19,7 +22,9 @@ use Chim\Lib\Logger;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ApiResponse;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
+use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\GameEventPayload;
+use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Chim\Managers\PluginManager\Api\PluginInterface;
@@ -37,6 +42,8 @@ final class ChimGorePlugin implements PluginInterface
     // Only a kill this recent can get the note: 30 game minutes (a day is 10,000,000 gamets), about the 90 real
     // seconds of the CHIM (Legacy) version at the default timescale. An older kill of a same-named victim is left alone.
     private const KILL_WINDOW_GAMETS = 208333;
+    // An event comment counts as CHIM's comment on the fight only while gore this recent (real seconds) is known.
+    private const EVENT_COMMENT_GORE_SECONDS = 120;
 
     public function register(PluginRegistrar $registrar): void
     {
@@ -44,8 +51,24 @@ final class ChimGorePlugin implements PluginInterface
 
         $registrar->filter(Hooks::GAME_EVENT_RECEIVED, fn (GameEventPayload $event): GameEventPayload => $this->onGoreEvent($context, $event));
         $registrar->filter(Hooks::PLUGIN_TURN_REQUESTED, fn (TurnRequestedPayload $turn): TurnRequestedPayload => $this->answerTurn($context, $turn));
-        $registrar->promptSection('chim_gore_fight', fn (ContextSectionsPayload $turn): array => $this->combatCommentLines($context),
-            after: 'world', turnKinds: [TurnKind::COMPANION]);
+        $registrar->promptSection('chim_gore_fight', fn (ContextSectionsPayload $turn): array => $this->combatCommentLines($context, $turn->turnKind()),
+            after: 'world', turnKinds: [TurnKind::COMPANION, TurnKind::EVENT_COMMENT]);
+        $registrar->on(Hooks::DIALOGUE_REPLY_COMPLETED, static function (DialogueReplyCompletedEvent $reply) use ($context): void {
+            // Like postrequest.php of the CHIM (Legacy) version: CHIM's own fight comment was spoken.
+            if ($context->setting('enabled') === true && self::isFightComment($context, $reply->turnKind())) {
+                ChimGoreState::set($context, ChimGoreState::LAST_CHIM_COMBAT, time());
+            }
+        });
+        $registrar->on(Hooks::PLUGIN_TURN_COMPLETED, static function (TurnCompletedEvent $turn) use ($context): void {
+            if ($turn->eventType !== self::GORE_EVENT) {
+                return;
+            }
+            if ($turn->status === TurnCompletedEvent::SPOKEN) {
+                ChimGoreState::increment($context, 'stat_spoken');
+                ChimGoreState::set($context, ChimGoreState::ALLOWED_FIGHT, null);
+            }
+            ChimGoreState::log($context, Logger::DEBUG, "Reaction turn {$turn->status}" . ($turn->reason ? " ({$turn->reason})" : ''));
+        });
         $registrar->route('POST', 'status', static function (PluginRoute $route) use ($context): ApiResponse {
             $error = ChimGoreState::handleStatus($context, $route->json());
             return $error === null ? new ApiResponse(200, ['ok' => true]) : new ApiResponse(400, ['ok' => false, 'error' => $error]);
@@ -69,24 +92,19 @@ final class ChimGorePlugin implements PluginInterface
             return $payload;
         }
         ChimGoreState::rememberGore($context, $sentence);
-        if ($victim === '' || $context->setting('enrich_death_line') !== true) {
+        // include_gore (chim's switch for this event type in prompts) off: no note either.
+        if ($victim === '' || $context->setting('enrich_death_line') !== true || $context->setting('include_gore') === false) {
             return $payload;
         }
         $goreTs = is_int($event['gamets'] ?? null) ? $event['gamets'] : null;
         try {
-            foreach ($context->core()->events()->recent(self::KILL_EVENT_TYPES, 20) as $kill) {
-                if ($goreTs !== null && $goreTs - $kill['gamets'] > self::KILL_WINDOW_GAMETS) {
-                    break;  // newest first: every later kill is older still
-                }
-                $data = $kill['payload'];
-                if (($data['action'] ?? null) !== 'killed' || strcasecmp(trim((string) ($data['target_name'] ?? '')), $victim) !== 0) {
-                    continue;
-                }
-                if ($context->core()->events()->marks($kill['eventId'])['note'] ?? null) {
+            $events = $context->core()->events();
+            foreach (self::killsOf($events->recent(self::KILL_EVENT_TYPES, 20), $victim, $goreTs) as $eventId) {
+                if ($events->marks($eventId)['note'] ?? null) {
                     continue;  // this kill already carries a gore note
                 }
                 $note = mb_strlen($sentence) > self::MAX_NOTE ? mb_substr($sentence, 0, self::MAX_NOTE - 1) . '…' : $sentence;
-                if ($context->core()->events()->annotate($kill['eventId'], $note)) {
+                if ($events->annotate($eventId, $note)) {
                     ChimGoreState::increment($context, 'stat_death_lines');
                     return $payload->drop();
                 }
@@ -96,6 +114,28 @@ final class ChimGorePlugin implements PluginInterface
             ChimGoreState::log($context, Logger::WARN, 'Could not add the gore to the kill line: ' . $exception->getMessage());
         }
         return $payload;
+    }
+
+    /**
+     * The event ids of CHIM's recent kill lines for this victim, newest first: core()->events()->recent() rows of
+     * npc.action / player.action with payload action "killed" and target_name, within KILL_WINDOW_GAMETS of the gore.
+     *
+     * @param list<array{eventId: int, gamets: int, payload: array}> $kills
+     * @return list<int>
+     */
+    public static function killsOf(array $kills, string $victim, ?int $goreTs): array
+    {
+        $ids = [];
+        foreach ($kills as $kill) {
+            if ($goreTs !== null && $goreTs - (int) $kill['gamets'] > self::KILL_WINDOW_GAMETS) {
+                break;  // newest first: every later kill is older still
+            }
+            $data = is_array($kill['payload'] ?? null) ? $kill['payload'] : [];
+            if (($data['action'] ?? null) === 'killed' && strcasecmp(trim((string) ($data['target_name'] ?? '')), $victim) === 0) {
+                $ids[] = (int) $kill['eventId'];
+            }
+        }
+        return $ids;
     }
 
     /**
@@ -110,41 +150,56 @@ final class ChimGorePlugin implements PluginInterface
         $details = trim((string) ($turn->details['details'] ?? ''));
         $npc = $turn->speakerName;
         ChimGoreState::increment($context, 'stat_requests');
+        if ($details === '') {
+            return $turn->skip('no_details');
+        }
+        // The fight allowed a moment ago, asked again of the same or the next follower because CHIM was busy: chance
+        // and cooldown were already passed, like the 120 s reflect token of the CHIM (Legacy) version.
+        if (ChimGoreState::isAllowedFight($context, $details)) {
+            ChimGoreState::log($context, Logger::INFO, "Reaction for {$npc} asked again (score {$score})");
+            return $turn->speak(ChimGoreState::buildInstruction($context, $npc, $details), ['length' => TurnRequestedPayload::FULL]);
+        }
         [$allowed, $reason] = ChimGoreState::decide($context, $score);
         if (!$allowed) {
             ChimGoreState::log($context, Logger::INFO, "Reaction for {$npc} skipped: " . ChimGoreState::reasonText($reason) . " (score {$score})");
             return $turn->skip($reason);
         }
-        if ($details === '') {
-            return $turn->skip('no_details');
-        }
+        $answer = $turn->speak(ChimGoreState::buildInstruction($context, $npc, $details), ['length' => TurnRequestedPayload::FULL]);
         ChimGoreState::set($context, ChimGoreState::LAST_REFLECT, time());
-        ChimGoreState::increment($context, 'stat_spoken');
+        ChimGoreState::allowFight($context, $details);
         ChimGoreState::log($context, Logger::INFO, "Reaction sent to CHIM for {$npc} (score {$score}): {$details}");
-        return $turn->speak(ChimGoreState::buildInstruction($context, $npc, $details), ['length' => TurnRequestedPayload::FULL]);
+        return $answer;
     }
 
     /**
-     * CHIM's own after-combat comment: remember that CHIM commented, so the CHIM Gore reaction does not talk over it,
-     * and add this fight's gore to it.
+     * Whether a turn is CHIM's own comment on the fight: the after-combat comment (companion), or an event comment
+     * while this fight's gore is fresh (CHIM's remark after a mighty kill, combatendmighty in CHIM (Legacy)). The
+     * payload does not name the event of an event comment, so fresh gore stands for it.
+     */
+    private static function isFightComment(PluginContext $context, string $turnKind): bool
+    {
+        return $turnKind === TurnKind::COMPANION
+            || ($turnKind === TurnKind::EVENT_COMMENT && ChimGoreState::recentGore($context, self::EVENT_COMMENT_GORE_SECONDS) !== []);
+    }
+
+    /**
+     * CHIM's own comment on the fight gets this fight's gore, as facts: CHIM shows plugin sections as data, never as
+     * instructions.
      *
      * @return list<string>
      */
-    private function combatCommentLines(PluginContext $context): array
+    private function combatCommentLines(PluginContext $context, string $turnKind): array
     {
-        if ($context->setting('enabled') !== true) {
+        if ($context->setting('enabled') !== true || $context->setting('enrich_chim_combat') !== true
+            || $context->setting('include_gore') === false || !self::isFightComment($context, $turnKind)) {
             return [];
         }
-        ChimGoreState::set($context, ChimGoreState::LAST_CHIM_COMBAT, time());
-        if ($context->setting('enrich_chim_combat') !== true) {
-            return [];
-        }
-        $gore = ChimGoreState::recentGore($context);
+        $gore = ChimGoreState::recentGore($context, $turnKind === TurnKind::EVENT_COMMENT ? self::EVENT_COMMENT_GORE_SECONDS : 180);
         if ($gore === []) {
             return [];
         }
         ChimGoreState::increment($context, 'stat_enriched');
         ChimGoreState::log($context, Logger::INFO, 'Added ' . count($gore) . " gore event(s) to CHIM's combat comment");
-        return ['Gruesome details of this fight: ' . implode(' ', $gore), 'Mention the most gruesome moment in the comment.'];
+        return ['The most gruesome moments of this fight: ' . implode(' ', $gore)];
     }
 }

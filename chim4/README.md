@@ -66,9 +66,9 @@ Versions: `plugin.json`, `SkyrimPlugin/CMakeLists.txt`, `SkyrimPlugin/vcpkg.json
 |---|---|
 | `AIAgentFunctions.logMessage(text, "info_gore")` with a `[gore victim=… killer=… src=…]` marker | `CHIM_API` `sendContextEvent("plugin.chim-gore.gore")` with the fields `victim`, `killer`, `src` and the killer in role `killer` |
 | `prerequest.php`: append the gore to CHIM's death line, or store it for everyone nearby | `game.event.received`: the gore becomes a note on CHIM's own kill line for that victim (`core()->events()->annotate()`), otherwise it is stored as its own line. NPCs near the player see it either way. |
-| `requestMessageForEligibleActor(…, "instruction", npc)` with a `[chim_gore score=…]` marker, `api/decide.php` and the 120 s token | `CHIM_API` `requestTurn(follower, "plugin.chim-gore.gore", {"score", "heads", "limbs", "events", "details"})`; `plugin.turn.requested` applies chance, cooldown, score and the CHIM-comment overlap and answers with the configured instruction as a full turn, or a skip reason the game shows in debug mode |
-| `prompts.php`: add the fight's gore to the `combatend` cue | `promptSection` for turn kind `companion` (CHIM's after-combat comment) |
-| `postrequest.php`: remember that CHIM made its own combat comment | The same `companion` section records the time when CHIM writes that comment |
+| `requestMessageForEligibleActor(…, "instruction", npc)` with a `[chim_gore score=…]` marker, `api/decide.php` and the 120 s token | `CHIM_API` `requestTurn(follower, "plugin.chim-gore.gore", {"score", "heads", "limbs", "events", "details"})`; `plugin.turn.requested` applies chance, cooldown, score and the CHIM-comment overlap and answers with the configured instruction as a full turn, or a skip reason the game shows in debug mode. An allowed fight may be asked again for 120 s (the follower or CHIM was busy) without a new roll, like the token |
+| `prompts.php`: add the fight's gore to the `combatend` and `combatendmighty` cues | `promptSection` for turn kind `companion` (CHIM's after-combat comment) and `event_comment` (CHIM's remark after a mighty kill) while this fight's gore is fresh |
+| `postrequest.php`: remember that CHIM made its own combat comment | `dialogue.reply.completed` for those turns records the time CHIM's comment was spoken |
 | `plugins.chim_gore_settings` and `index.php` settings form | Manifest `settings` in groups (General, Supported Mods, In Game, After-Combat Reaction), drawn by Server Plugins and the in-game Plugins window. Cooldown times and counters are in `globalStore()`. |
 | `plugins.chim_gore_log` | Own table `log` (migration `0001`), trimmed to 2000 rows |
 | `api/config.php` (settings for the DLL every 30 s) | `CHIM_API` `pluginSettingBool/Int/Float` and the `SettingsChanged` push |
@@ -85,12 +85,26 @@ Versions: `plugin.json`, `SkyrimPlugin/CMakeLists.txt`, `SkyrimPlugin/vcpkg.json
   the `chim-gore` plugin is enabled in CHIM.
 - **Restore all defaults** and **Restore default instruction** are the settings form's own **Reset To
   Default** buttons.
-- The reaction counter in the status counts lines that were spoken, not requests CHIM queued.
+- The reaction counter in the status counts lines that were spoken, not requests CHIM queued. The server's
+  "reactions spoken" counter comes from `plugin.turn.completed`.
+- CHIM shows plugin prompt sections as background data, never as instructions. So CHIM's own combat comment
+  gets the fight's gore as facts; there is no "mention the most gruesome moment" line any more.
+- CHIM does not say which event an `event_comment` is about. An event comment counts as CHIM's comment on
+  the fight while the server heard gore in the last 120 s.
+- CHIM does not queue a requested turn while the floor is taken (another line, push-to-talk, CHIM's own
+  comment, a scene). The DLL asks the same follower again every 5 s, up to 4 times, instead of the CHIM
+  (Legacy) queue.
+- The `Show "Gore" Events In Prompts` switch CHIM adds for the event type also turns off the kill-line
+  note and the combat-comment section.
 
 ## Tested
 
 - `plugins.php pack`: no warnings. Linked on a CHIM 4.0.0 Beta test server: enabled, with the
   plugin page, the diagnostic file, the `status` route and the turn policy probed there.
+- An in-process probe on that server's code, with fake payloads in the shape of CHIM's real kill rows
+  (`npc.action`/`player.action`, `payload.action` `killed`, `payload.target_name`): kill-line matching and its
+  30 game-minute window, every hook `register()` adds, the turn policy and its retry token, the combat-comment
+  section and `include_gore`.
 - `CHIMGore.dll` (CHIM build) compiles and links with MSVC 2022 and CommonLibSSE-NG at `/W4` with no
   warnings. `.github/workflows/build.yml` does not build `chim4/` yet.
 - **Not tested in game.** A follower reacting in Skyrim through CHIM has not been seen yet.

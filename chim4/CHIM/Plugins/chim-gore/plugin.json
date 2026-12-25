@@ -19,7 +19,9 @@
 
   "hooks": [
     "dialogue.context.sections",
+    "dialogue.reply.completed",
     "game.event.received",
+    "plugin.turn.completed",
     "plugin.turn.requested"
   ],
 

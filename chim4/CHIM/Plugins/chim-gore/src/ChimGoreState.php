@@ -26,6 +26,12 @@ final class ChimGoreState
     public const GAME_STATUS = 'game_status';
     public const GAME_STATUS_TS = 'game_status_ts';
     public const RECENT_GORE = 'recent_gore';
+    public const ALLOWED_FIGHT = 'allowed_fight';
+    // How long an allowed fight may be asked again of a follower without a new roll (real seconds).
+    public const ALLOWED_FIGHT_SECONDS = 120;
+
+    // The default of plugin.json settings.instruction, used when that setting was emptied. Keep both the same.
+    public const DEFAULT_INSTRUCTION = '{NPC} reacts out loud to the most gruesome moment of the fight that just ended. If {NPC} did the cutting, they talk about their own blow in first person (proud, shocked, joking or grim, whatever fits them) and may say it to a nearby companion; otherwise they comment on what they saw. One or two short sentences, in character. Only mention injuries listed here. What happened: {DETAILS}';
 
     public const STAT_NAMES = ['stat_requests', 'stat_spoken', 'stat_enriched', 'stat_death_lines'];
 
@@ -208,11 +214,26 @@ final class ChimGoreState
         return [true, 'ok'];
     }
 
+    /** Remembers the fight a reaction was just allowed for, by its details. */
+    public static function allowFight(PluginContext $context, string $details): void
+    {
+        self::set($context, self::ALLOWED_FIGHT, ['hash' => sha1($details), 'ts' => time()]);
+    }
+
+    /** Whether a reaction for these details was allowed within ALLOWED_FIGHT_SECONDS and not spoken yet. */
+    public static function isAllowedFight(PluginContext $context, string $details, ?int $now = null): bool
+    {
+        $now ??= time();
+        $allowed = self::get($context, self::ALLOWED_FIGHT, null);
+        return is_array($allowed) && ($allowed['hash'] ?? null) === sha1($details) && $now - (int) ($allowed['ts'] ?? 0) < self::ALLOWED_FIGHT_SECONDS
+            && $context->setting('enabled') === true && $context->setting('reflect_after_combat') === true;
+    }
+
     public static function buildInstruction(PluginContext $context, string $npcName, string $details): string
     {
         $template = trim((string) $context->setting('instruction'));
         if ($template === '') {
-            $template = '{NPC} briefly reacts to the most gruesome moment of the fight that just ended, in character. What happened: {DETAILS}';
+            $template = self::DEFAULT_INSTRUCTION;
         }
         if (!str_contains($template, '{DETAILS}')) {
             $template .= ' What happened: {DETAILS}';

@@ -546,9 +546,31 @@ namespace
         return g_chim ? g_chim->pluginStatus(kPluginId) : 0;
     }
 
+    // Whether CHIM's settings were read since chim-gore last turned enabled; cleared on a load and when it is not enabled.
+    std::atomic<bool> g_chimSettingsApplied{false};
+
     bool ChimReady()
     {
-        return PluginState() == 2;
+        const bool ready = PluginState() == 2;
+        if (!ready) {
+            g_chimSettingsApplied = false;
+        }
+        return ready;
+    }
+
+    void ApplyChimSettings();
+
+    // ChimReady for the game event sinks: the first time chim-gore is enabled after a load, CHIM's settings replace
+    // the INI defaults before the event is read, instead of with the next 30 s status tick. Game thread.
+    bool ChimReadyWithSettings()
+    {
+        if (!ChimReady()) {
+            return false;
+        }
+        if (!g_chimSettingsApplied) {
+            ApplyChimSettings();
+        }
+        return true;
     }
 
     std::string PluginStateText(int state)
@@ -638,6 +660,7 @@ namespace
         if (!ChimReady()) {
             return;
         }
+        g_chimSettingsApplied = true;
         Settings s = g_iniSettings;
         s.enabled = SettingBool("enabled", s.enabled);
         s.debug = SettingBool("debug", s.debug);
@@ -1038,7 +1061,14 @@ namespace
         size_t index{0};
         std::string details;
         std::uint64_t generation{0};
+        int floorRetries{0};
     };
+
+    // CHIM skips a requested turn with these when the floor is taken for everyone (another line, push-to-talk, CHIM's
+    // own comment, a scene). The same follower is asked again a little later instead of every follower in a row.
+    constexpr std::array kFloorBusyReasons{ "busy", "push_to_talk", "comment_owned", "director_scene", "not_game_thread" };
+    constexpr int kMaxFloorRetries = 4;
+    constexpr auto kFloorRetryDelay = 5s;
 
     // Skip reasons of the server half's policy (ChimGoreState::decide): no other follower is asked then.
     std::optional<std::string> PolicySkipText(const std::string& reason)
@@ -1083,6 +1113,17 @@ namespace
             return;
         }
         if (request->generation != g_sessionGeneration.load()) {
+            return;
+        }
+        if (std::ranges::find(kFloorBusyReasons, std::string_view(why)) != kFloorBusyReasons.end() && request->floorRetries < kMaxFloorRetries) {
+            ++request->floorRetries;
+            logger::info("CHIM is busy ({}), asking {} again in {} s", why, name, kFloorRetryDelay.count());
+            Scheduler::Get().After(kFloorRetryDelay, [raw = request.release()]() {
+                std::unique_ptr<ReflectRequest> retry(raw);
+                if (retry->generation == g_sessionGeneration.load()) {
+                    TryReflect(std::move(retry));
+                }
+            });
             return;
         }
         logger::info("CHIM skipped the reaction for {} ({}), trying next", name, why);
@@ -1502,7 +1543,7 @@ namespace
 
         RE::BSEventNotifyControl ProcessEvent(const RE::TESDeathEvent* a_event, RE::BSTEventSource<RE::TESDeathEvent>*) override
         {
-            if (!a_event || !g_settings.enabled || (!UseNgd() && !UseDf()) || !ChimReady()) {
+            if (!a_event || !ChimReadyWithSettings() || !g_settings.enabled || (!UseNgd() && !UseDf())) {
                 return RE::BSEventNotifyControl::kContinue;
             }
             auto victim = a_event->actorDying ? a_event->actorDying->As<RE::Actor>() : nullptr;
@@ -1587,6 +1628,7 @@ namespace
     void ResetSession()
     {
         ++g_sessionGeneration;
+        g_chimSettingsApplied = false;
         {
             std::lock_guard lock(g_fightMutex);
             g_fight = FightState{};

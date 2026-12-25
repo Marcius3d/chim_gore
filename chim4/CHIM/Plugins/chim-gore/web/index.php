@@ -20,7 +20,7 @@ $h = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES,
 $settingNames = ['enabled', 'debug', 'use_ngd', 'use_df', 'log_each_event', 'enrich_death_line', 'reflect_after_combat',
     'include_player_kills', 'check_delay_seconds', 'reflect_delay_min_seconds', 'reflect_delay_max_seconds',
     'follower_range_units', 'max_summary_lines', 'enrich_chim_combat', 'chance', 'cooldown_minutes', 'min_score',
-    'skip_after_chim_combat_seconds', 'instruction'];
+    'skip_after_chim_combat_seconds', 'instruction', 'include_gore'];
 
 // Diagnostic file download
 if (isset($_GET['download'])) {
@@ -87,7 +87,7 @@ $modRow = static function (bool $known, bool $loaded, string $version, string $e
       <tr><td>Next-Gen Decapitations</td><td><?= $modRow($statusTs > 0, !empty($status['ngd_loaded']), (string) ($status['ngd_version'] ?? ''), (!empty($status['ngd_loaded']) && empty($status['ngd_forms_ok'])) ? ' <span class="chim-gore__bad">(head forms missing, distance unavailable)</span>' : '') ?></td></tr>
       <tr><td>Dismembering Framework</td><td><?= $modRow($statusTs > 0, !empty($status['df_loaded']), (string) ($status['df_version'] ?? ''), !empty($status['df_loaded']) ? ' <span class="chim-gore__muted">(' . (int) ($status['df_nodes'] ?? 0) . ' limb nodes)</span>' : '') ?></td></tr>
       <tr><td>This session: kills checked / gory / saved to CHIM memory</td><td><?= (int) ($status['kills_seen'] ?? 0) ?> / <?= (int) ($status['gore_events'] ?? 0) ?> / <?= (int) ($status['logged_to_chim'] ?? 0) ?></td></tr>
-      <tr><td>Reaction requests: from game / allowed by server</td><td><?= $stats['stat_requests'] ?> / <?= $stats['stat_spoken'] ?></td></tr>
+      <tr><td>Reaction requests from the game / reactions spoken</td><td><?= $stats['stat_requests'] ?> / <?= $stats['stat_spoken'] ?></td></tr>
       <tr><td>CHIM's own combat comments enriched with gore</td><td><?= $stats['stat_enriched'] ?></td></tr>
       <tr><td>CHIM kill lines extended with gore</td><td><?= $stats['stat_death_lines'] ?></td></tr>
       <tr><td>Last reaction / cooldown left</td><td><?= $lastTs > 0 ? $h(gmdate('Y-m-d H:i:s', $lastTs) . ' UTC') : 'never' ?> / <?= $cooldownLeft > 0 ? $h(ceil($cooldownLeft / 60) . ' min') : 'none' ?></td></tr>
